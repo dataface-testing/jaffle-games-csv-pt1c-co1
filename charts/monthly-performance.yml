@@ -1,0 +1,82 @@
+title: Monthly Players and Net Revenue by Title
+source: games
+tags: [leadership, players, revenue]
+notes: Monthly distinct active players and net revenue after storefront fees and refunds or chargebacks, by title.
+variables:
+  title:
+    column: titles.title_name
+queries:
+  monthly_performance:
+    notes: Monthly active players and post-fee revenue by title. Refunds and chargebacks reverse net revenue.
+    formats:
+      net_revenue_usd: currency
+    sql: |
+      WITH session_dedup AS (
+        SELECT *
+        FROM play_sessions
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY _loaded_at DESC) = 1
+      ),
+      monthly_players AS (
+        SELECT
+          title_id,
+          DATE_TRUNC('month', CAST(session_start_at AS DATE)) AS month,
+          COUNT(DISTINCT player_id) AS active_players
+        FROM session_dedup
+        GROUP BY 1, 2
+      ),
+      monthly_revenue AS (
+        SELECT
+          title_id,
+          DATE_TRUNC('month', CAST(transaction_at AS DATE)) AS month,
+          SUM(
+            CASE WHEN transaction_type IN ('refund', 'chargeback') THEN -1 ELSE 1 END
+            * (gross_amount_usd - COALESCE(platform_fee_usd, 0))
+          ) AS net_revenue_usd
+        FROM transactions
+        GROUP BY 1, 2
+      ),
+      combined AS (
+        SELECT
+          COALESCE(p.title_id, r.title_id) AS title_id,
+          COALESCE(p.month, r.month) AS month,
+          COALESCE(p.active_players, 0) AS active_players,
+          COALESCE(r.net_revenue_usd, 0) AS net_revenue_usd
+        FROM monthly_players p
+        FULL OUTER JOIN monthly_revenue r
+          ON p.title_id = r.title_id AND p.month = r.month
+      )
+      SELECT
+        t.title_name,
+        c.month,
+        c.active_players,
+        c.net_revenue_usd
+      FROM combined c
+      JOIN titles t ON c.title_id = t.title_id
+      WHERE {{ filter('title_name', title) }}
+      ORDER BY c.month, t.title_name
+charts:
+  monthly_active_players:
+    query: monthly_performance
+    type: line
+    title: Monthly Active Players
+    subtitle: Distinct players with a session in each month
+    x: month
+    y: active_players
+    color: title_name
+    style:
+      key:
+        type: legend
+  monthly_net_revenue:
+    query: monthly_performance
+    type: line
+    title: Monthly Net Revenue
+    subtitle: After storefront fees, refunds, and chargebacks
+    x: month
+    y: net_revenue_usd
+    color: title_name
+    style:
+      key:
+        type: legend
+rows:
+  - monthly_active_players
+  - monthly_net_revenue

@@ -15,3 +15,15 @@ Reports leadership keeps asking for:
 - payer concentration (how much of IAP revenue the top players account for)
 - retention by acquisition channel (organic vs paid social)
 - release health: crash rate and engagement around each release
+
+## dbt Charts
+
+Leadership boards are defined in `charts/` and published to the
+[pt1c-02co1 / jaffle-games-csv-pt1c-co1 project](https://dbtcharts.com/pt1c-02co1/jaffle-games-csv-pt1c-co1/).
+They read the CSV extracts in `data/` directly.
+
+- `monthly-performance.yml` — monthly active players and net revenue by title
+- `revenue-by-stream.yml` — monthly net revenue by transaction stream
+- `iap-payer-concentration.yml` — IAP revenue share from top payers by title
+- `acquisition-retention.yml` — day 7 retention by acquisition channel
+- `release-health.yml` — crash rate and median session duration around releases

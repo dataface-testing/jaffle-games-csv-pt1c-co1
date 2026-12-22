@@ -1,0 +1,18 @@
+# Local CSV extracts published with the project; Cloud reads these from git.
+published_to: "https://dbtcharts.com/pt1c-02co1/jaffle-games-csv-pt1c-co1/"
+
+sources:
+  games:
+    type: csv
+    files:
+      high_scores: data/high_scores.csv
+      marketing_spend: data/marketing_spend.csv
+      platforms: data/platforms.csv
+      play_sessions: data/play_sessions.csv
+      players: data/players.csv
+      releases: data/releases.csv
+      reviews: data/reviews.csv
+      skus: data/skus.csv
+      title_platforms: data/title_platforms.csv
+      titles: data/titles.csv
+      transactions: data/transactions.csv

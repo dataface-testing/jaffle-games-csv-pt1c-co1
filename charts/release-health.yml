@@ -1,0 +1,78 @@
+title: Release Health
+source: games
+tags: [leadership, releases, quality]
+notes: Crash rate and median completed session duration are compared across seven calendar days before and after releases, then pooled by release month. Sessions are deduplicated by session_id; sessions without a duration and known idle-session outliers over two hours do not contribute to engagement.
+queries:
+  release_metrics:
+    formats:
+      pre_crash_rate: percent
+      post_crash_rate: percent
+      pre_median_seconds: duration
+      post_median_seconds: duration
+    sql: |
+      WITH session_dedup AS (
+        SELECT *
+        FROM play_sessions
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY _loaded_at DESC) = 1
+      ),
+      release_window AS (
+        SELECT
+          r.release_id,
+          t.title_name,
+          r.app_version,
+          CAST(r.released_at AS DATE) AS release_date,
+          CAST(s.session_start_at AS DATE) AS session_date,
+          s.session_id,
+          s.crashed_flag,
+          CASE WHEN s.duration_seconds <= 7200 THEN s.duration_seconds END AS duration_seconds
+        FROM releases r
+        JOIN titles t ON r.title_id = t.title_id
+        LEFT JOIN session_dedup s
+          ON s.title_id = r.title_id
+          AND CAST(s.session_start_at AS DATE) >= CAST(r.released_at AS DATE) - 7
+          AND CAST(s.session_start_at AS DATE) < CAST(r.released_at AS DATE) + 7
+      )
+      SELECT
+        STRFTIME(release_date, '%Y-%m') AS release_month,
+        STRING_AGG(DISTINCT title_name || ' ' || app_version, ', ') AS releases,
+        SUM(CASE WHEN session_date < release_date THEN 1 ELSE 0 END) AS pre_sessions,
+        SUM(CASE WHEN session_date >= release_date THEN 1 ELSE 0 END) AS post_sessions,
+        SUM(CASE WHEN session_date < release_date AND crashed_flag THEN 1 ELSE 0 END) * 1.0
+          / NULLIF(SUM(CASE WHEN session_date < release_date AND session_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS pre_crash_rate,
+        SUM(CASE WHEN session_date >= release_date AND crashed_flag THEN 1 ELSE 0 END) * 1.0
+          / NULLIF(SUM(CASE WHEN session_date >= release_date AND session_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS post_crash_rate,
+        MEDIAN(CASE WHEN session_date < release_date THEN duration_seconds END) AS pre_median_seconds,
+        MEDIAN(CASE WHEN session_date >= release_date THEN duration_seconds END) AS post_median_seconds
+      FROM release_window
+      GROUP BY 1
+      ORDER BY 1
+charts:
+  release_crash_rate:
+    query: release_metrics
+    type: bar
+    title: Crash Rate Before and After Releases
+    subtitle: Seven-day periods around releases, pooled by month
+    x: release_month
+    y: [pre_crash_rate, post_crash_rate]
+    field_labels:
+      pre_crash_rate: Before
+      post_crash_rate: After
+    tooltip: [releases, pre_sessions, post_sessions]
+    sort:
+      by: release_month
+  release_engagement:
+    query: release_metrics
+    type: bar
+    title: Median Session Duration Before and After Releases
+    subtitle: Completed sessions only; release windows pooled by month
+    x: release_month
+    y: [pre_median_seconds, post_median_seconds]
+    field_labels:
+      pre_median_seconds: Before
+      post_median_seconds: After
+    tooltip: [releases, pre_sessions, post_sessions]
+    sort:
+      by: release_month
+rows:
+  - release_crash_rate
+  - release_engagement

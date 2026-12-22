@@ -1,0 +1,40 @@
+title: Studio Revenue by Stream
+source: games
+tags: [leadership, finance, revenue]
+notes: Monthly net revenue by transaction stream after storefront fees. Refunds and chargebacks are shown as negative adjustments because the source does not identify their original revenue stream.
+queries:
+  stream_revenue:
+    formats:
+      net_revenue_usd: currency
+    sql: |
+      SELECT
+        DATE_TRUNC('month', CAST(transaction_at AS DATE)) AS month,
+        CASE
+          WHEN transaction_type = 'premium_purchase' THEN 'Premium'
+          WHEN transaction_type = 'iap' THEN 'IAP'
+          WHEN transaction_type = 'season_pass' THEN 'Season Pass'
+          WHEN transaction_type = 'dlc' THEN 'DLC'
+          ELSE 'Refunds & Chargebacks'
+        END AS revenue_stream,
+        SUM(
+          CASE WHEN transaction_type IN ('refund', 'chargeback') THEN -1 ELSE 1 END
+          * (gross_amount_usd - COALESCE(platform_fee_usd, 0))
+        ) AS net_revenue_usd
+      FROM transactions
+      GROUP BY 1, 2
+      ORDER BY 1, 2
+charts:
+  monthly_stream_revenue:
+    query: stream_revenue
+    type: area
+    subtitle: Monthly net revenue after storefront fees; adjustments are negative
+    x: month
+    y: net_revenue_usd
+    color: revenue_stream
+    field_labels:
+      net_revenue_usd: Net revenue
+    style:
+      key:
+        type: legend
+rows:
+  - monthly_stream_revenue

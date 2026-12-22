@@ -1,0 +1,60 @@
+title: IAP Payer Concentration
+source: games
+tags: [leadership, monetization, iap]
+notes: Concentration of recorded IAP revenue after storefront fees. Refunds and chargebacks cannot be allocated to a revenue stream in the source data and are not included in these IAP-only shares.
+queries:
+  payer_concentration:
+    formats:
+      top_1_pct_share: percent
+      top_10_pct_share: percent
+      iap_net_revenue_usd: currency
+    sql: |
+      WITH payer_revenue AS (
+        SELECT
+          title_id,
+          player_id,
+          SUM(gross_amount_usd - COALESCE(platform_fee_usd, 0)) AS iap_net_revenue_usd
+        FROM transactions
+        WHERE transaction_type = 'iap'
+        GROUP BY 1, 2
+      ),
+      ranked AS (
+        SELECT
+          *,
+          ROW_NUMBER() OVER (PARTITION BY title_id ORDER BY iap_net_revenue_usd DESC, player_id) AS payer_rank,
+          COUNT(*) OVER (PARTITION BY title_id) AS payer_count,
+          SUM(iap_net_revenue_usd) OVER (PARTITION BY title_id) AS total_iap_net_revenue_usd
+        FROM payer_revenue
+      )
+      SELECT
+        t.title_name,
+        MAX(payer_count) AS payer_count,
+        MAX(total_iap_net_revenue_usd) AS iap_net_revenue_usd,
+        SUM(CASE WHEN payer_rank <= GREATEST(1, CEIL(payer_count * 0.01)) THEN iap_net_revenue_usd ELSE 0 END)
+          / NULLIF(MAX(total_iap_net_revenue_usd), 0) AS top_1_pct_share,
+        SUM(CASE WHEN payer_rank <= GREATEST(1, CEIL(payer_count * 0.10)) THEN iap_net_revenue_usd ELSE 0 END)
+          / NULLIF(MAX(total_iap_net_revenue_usd), 0) AS top_10_pct_share
+      FROM ranked r
+      JOIN titles t ON r.title_id = t.title_id
+      GROUP BY t.title_name
+      ORDER BY top_10_pct_share DESC
+charts:
+  concentration_by_title:
+    query: payer_concentration
+    type: bar
+    title: Share of IAP Revenue from Top Payers
+    subtitle: Top 1% and top 10% of payers within each title
+    x: title_name
+    y: [top_1_pct_share, top_10_pct_share]
+    field_labels:
+      top_1_pct_share: 1%
+      top_10_pct_share: 10%
+    tooltip: [payer_count, iap_net_revenue_usd]
+  concentration_detail:
+    query: payer_concentration
+    type: table
+    title: Payer Base and IAP Revenue
+    rows: [title_name, payer_count, iap_net_revenue_usd, top_1_pct_share, top_10_pct_share]
+rows:
+  - concentration_by_title
+  - concentration_detail

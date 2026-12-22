@@ -1,0 +1,76 @@
+title: Day 7 Retention by Acquisition Channel
+source: games
+tags: [leadership, acquisition, retention]
+notes: A player is retained when they play on the seventh calendar day after signup. Recent signups without a full seven-day observation window are excluded. The deliberately inconsistent Paid Social spelling is normalized to paid_social.
+queries:
+  player_day_7:
+    notes: One row per eligible player with exact day-7 activity and normalized acquisition channel.
+    sql: |
+      WITH session_dedup AS (
+        SELECT *
+        FROM play_sessions
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY _loaded_at DESC) = 1
+      ),
+      last_observed_day AS (
+        SELECT MAX(CAST(session_start_at AS DATE)) AS last_day FROM session_dedup
+      )
+      SELECT
+        p.player_id,
+        DATE_TRUNC('month', CAST(p.registered_at AS DATE)) AS cohort_month,
+        REPLACE(LOWER(TRIM(p.acquisition_channel)), ' ', '_') AS acquisition_channel,
+        COUNT(s.session_id) > 0 AS retained_day_7
+      FROM players p
+      CROSS JOIN last_observed_day d
+      LEFT JOIN session_dedup s
+        ON s.player_id = p.player_id
+        AND CAST(s.session_start_at AS DATE) = CAST(p.registered_at AS DATE) + 7
+      WHERE CAST(p.registered_at AS DATE) <= d.last_day - 7
+      GROUP BY 1, 2, 3
+  retention_by_channel:
+    formats:
+      day_7_retention: percent
+    sql: |
+      SELECT
+        acquisition_channel,
+        COUNT(*) AS eligible_players,
+        SUM(CASE WHEN retained_day_7 THEN 1 ELSE 0 END) AS retained_players,
+        SUM(CASE WHEN retained_day_7 THEN 1 ELSE 0 END) * 1.0 / COUNT(*) AS day_7_retention
+      FROM {{ queries.player_day_7 }}
+      GROUP BY 1
+      ORDER BY day_7_retention DESC
+  retention_by_cohort:
+    formats:
+      day_7_retention: percent
+    sql: |
+      SELECT
+        cohort_month,
+        acquisition_channel,
+        COUNT(*) AS eligible_players,
+        SUM(CASE WHEN retained_day_7 THEN 1 ELSE 0 END) * 1.0 / COUNT(*) AS day_7_retention
+      FROM {{ queries.player_day_7 }}
+      GROUP BY 1, 2
+      ORDER BY 1, 2
+charts:
+  channel_retention:
+    query: retention_by_channel
+    type: bar
+    title: Day 7 Retention by Channel
+    subtitle: Players active exactly seven days after signup
+    x: acquisition_channel
+    y: day_7_retention
+    tooltip: [eligible_players, retained_players]
+  cohort_retention:
+    query: retention_by_cohort
+    type: line
+    title: Day 7 Retention by Signup Cohort
+    subtitle: Smaller cohorts may vary substantially
+    x: cohort_month
+    y: day_7_retention
+    color: acquisition_channel
+    tooltip: [eligible_players]
+    style:
+      key:
+        type: legend
+rows:
+  - channel_retention
+  - cohort_retention
